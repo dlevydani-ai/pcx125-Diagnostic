@@ -1,0 +1,116 @@
+/**
+ * PCX125 Workshop Diagnostics — Local Server
+ * הרץ: node server.js
+ * פתח: http://localhost:3000
+ */
+
+const http = require('http');
+const https = require('https');
+const fs = require('fs');
+const path = require('path');
+const url = require('url');
+
+const PORT = 3000;
+const HTML_FILE = path.join(__dirname, 'pcx125-diagnostics.html');
+
+const server = http.createServer((req, res) => {
+  const parsed = url.parse(req.url, true);
+
+  // ── CORS proxy for Anthropic API ──────────────────────────────────────────
+  if (parsed.pathname === '/api/claude' && req.method === 'POST') {
+    let body = '';
+    req.on('data', chunk => { body += chunk; });
+    req.on('end', () => {
+      const options = {
+        hostname: 'api.anthropic.com',
+        port: 443,
+        path: '/v1/messages',
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(body),
+          'anthropic-version': '2023-06-01',
+          'anthropic-dangerous-direct-browser-access': 'true',
+          // API key loaded from environment variable: ANTHROPIC_API_KEY
+          ...(process.env.ANTHROPIC_API_KEY
+            ? { 'x-api-key': process.env.ANTHROPIC_API_KEY }
+            : {}),
+        },
+      };
+
+      const proxyReq = https.request(options, (proxyRes) => {
+        res.writeHead(proxyRes.statusCode, {
+          'Content-Type': 'application/json',
+          'Access-Control-Allow-Origin': '*',
+        });
+        proxyRes.pipe(res);
+      });
+
+      proxyReq.on('error', (e) => {
+        res.writeHead(502, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: { message: 'Proxy error: ' + e.message } }));
+      });
+
+      proxyReq.write(body);
+      proxyReq.end();
+    });
+    return;
+  }
+
+  // ── OPTIONS preflight ─────────────────────────────────────────────────────
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, x-api-key, anthropic-version',
+    });
+    res.end();
+    return;
+  }
+
+  // ── Serve the HTML app ────────────────────────────────────────────────────
+  if (parsed.pathname === '/' || parsed.pathname === '/index.html') {
+    fs.readFile(HTML_FILE, (err, data) => {
+      if (err) {
+        res.writeHead(404);
+        res.end('pcx125-diagnostics.html not found in same folder');
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(data);
+    });
+    return;
+  }
+
+  res.writeHead(404);
+  res.end('Not found');
+});
+
+server.listen(PORT, () => {
+  console.log('');
+  console.log('  ██████╗ ██████╗██╗  ██╗ ██╗██████╗ ███████╗');
+  console.log('  ██╔══██╗██╔════╝╚██╗██╔╝███║╚════██╗██╔════╝');
+  console.log('  ██████╔╝██║      ╚███╔╝ ╚██║ █████╔╝███████╗');
+  console.log('  ██╔═══╝ ██║      ██╔██╗  ██║██╔═══╝ ╚════██║');
+  console.log('  ██║     ╚██████╗██╔╝ ██╗ ██║███████╗███████║');
+  console.log('  ╚═╝      ╚═════╝╚═╝  ╚═╝ ╚═╝╚══════╝╚══════╝');
+  console.log('');
+  console.log('  Workshop Diagnostics — Local Server');
+  console.log('');
+  console.log('  ✓  פתח בדפדפן: http://localhost:' + PORT);
+  console.log('');
+  if (!process.env.ANTHROPIC_API_KEY) {
+    console.log('  ⚠  מפתח API לא נמצא.');
+    console.log('     להפעלת מכונאי AI, הגדר את המשתנה:');
+    console.log('');
+    console.log('     Windows:  set ANTHROPIC_API_KEY=sk-ant-...');
+    console.log('     Mac/Linux: export ANTHROPIC_API_KEY=sk-ant-...');
+    console.log('');
+    console.log('     ואז הרץ מחדש: node server.js');
+  } else {
+    console.log('  ✓  מפתח API נטען — מכונאי AI פעיל');
+  }
+  console.log('');
+  console.log('  לעצירה: Ctrl + C');
+  console.log('');
+});
