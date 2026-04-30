@@ -1,0 +1,8 @@
+{
+  "name": "pcx125-workshop",
+  "version": "1.0.0",
+  "description": "AI Workshop Assistant for Honda PCX 125",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "dependencies": {}
+}
